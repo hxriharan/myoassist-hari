@@ -6,7 +6,12 @@ This script allows running the processing pipeline directly from the myoassist_r
 
 import os
 import sys
+import platform
 
+# Set matplotlib backend to non-interactive for macOS compatibility
+if platform.system() == "Darwin":  # macOS
+    import matplotlib
+    matplotlib.use('Agg')
 # Add the current directory to the Python path
 current_dir = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, current_dir)

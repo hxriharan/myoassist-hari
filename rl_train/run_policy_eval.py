@@ -1,5 +1,11 @@
 import argparse
 
+import platform
+
+# Set matplotlib backend to non-interactive for macOS compatibility
+if platform.system() == "Darwin":  # macOS
+    import matplotlib
+    matplotlib.use('Agg')
 # Parse command line arguments for log_dir
 import sys
 if len(sys.argv) > 1:

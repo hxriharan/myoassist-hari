@@ -81,11 +81,14 @@ def execute_config(config_name, original_dir):
     config_file_sh = config_dir / f"{config_name}.sh"
     
     config_file = None
-    if config_file_bat.exists():
-        config_file = config_file_bat
-    elif config_file_sh.exists():
+    if platform.system() == "Darwin":  # macOS
+        # On macOS, prefer .sh files, fallback to .bat
         config_file = config_file_sh
     else:
+        # On other systems, prefer .bat files, fallback to .sh
+        config_file = config_file_bat
+    
+    if config_file is None:
         print(f"Error: Configuration '{config_name}' not found")
         print()
         print("Available configurations:")
@@ -113,8 +116,13 @@ def execute_config(config_name, original_dir):
             if config_file.suffix == ".sh":
                 # Make executable and run
                 os.chmod(config_file, 0o755)
+                
+                # Set up environment with current Python executable
+                env = os.environ.copy()
+                env['PYTHON_EXECUTABLE'] = sys.executable
+                
                 result = subprocess.run([str(config_file)], 
-                                      shell=True, check=True)
+                                      shell=True, check=True, env=env)
             else:
                 # For .bat files on Unix, try using wine or cmd if available
                 result = subprocess.run(["cmd", "/c", str(config_file)], 

@@ -10,10 +10,14 @@ import textwrap
 parent_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path.insert(0, parent_dir)
 
-import tkinter as tk
-from tkinter import filedialog, messagebox
-from tkinter import ttk
+import platform
 import numpy as np
+
+# Set matplotlib backend to non-interactive for macOS compatibility
+if platform.system() == "Darwin":  # macOS
+    import matplotlib
+    matplotlib.use('Agg')
+
 import matplotlib.pyplot as plt
 import mujoco
 import skvideo.io
@@ -144,6 +148,24 @@ class ParameterSelector:
         self.configs = []
         self.result_dirs = []
         self._evaluate_started = False
+
+        # Handle tkinter import for macOS compatibility
+        try:
+            import tkinter as tk
+            from tkinter import filedialog, messagebox
+            from tkinter import ttk
+            TKINTER_AVAILABLE = True
+        except ImportError:
+            if platform.system() == "Darwin":  # macOS
+                print("Warning: tkinter not available on macOS. GUI functionality will be disabled.")
+                print("To enable GUI, install tkinter: brew install python-tk")
+                TKINTER_AVAILABLE = False
+            else:
+                raise
+
+        if not TKINTER_AVAILABLE:
+            print("GUI not available. Using command-line interface.")
+            return self._command_line_interface()
 
         self.root = tk.Tk()
         self.root.title("Controller Optimization evaluation Pipeline")
@@ -836,6 +858,73 @@ class ParameterSelector:
         
         self._set_env_widgets_state('normal')
         self._update_visibility()
+
+    def _command_line_interface(self):
+        """Command-line interface when GUI is not available"""
+        print("=== Controller Optimization Evaluation Pipeline ===")
+        print("GUI not available. Using command-line interface.")
+        
+        # Get parameter files
+        print("\nEnter parameter file paths (one per line, empty line to finish):")
+        param_files = []
+        while True:
+            file_path = input("Parameter file path: ").strip()
+            if not file_path:
+                break
+            if os.path.exists(file_path):
+                param_files.append(file_path)
+            else:
+                print(f"File not found: {file_path}")
+        
+        if not param_files:
+            print("No parameter files provided. Exiting.")
+            return None
+        
+        # Get result directories
+        print("\nEnter result directory paths (one per line, empty line to finish):")
+        result_dirs = []
+        while True:
+            dir_path = input("Result directory path: ").strip()
+            if not dir_path:
+                break
+            if os.path.exists(dir_path):
+                result_dirs.append(dir_path)
+            else:
+                print(f"Directory not found: {dir_path}")
+        
+        # Set configuration
+        self.config.param_files = param_files
+        self.config.result_dirs = result_dirs
+        
+        # Basic configuration
+        self.config.model = input("Model (default: tutorial): ").strip() or "tutorial"
+        self.config.mode = input("Mode 2D/3D (default: 2D): ").strip() or "2D"
+        self.config.sim_time = float(input("Simulation time (default: 20): ").strip() or "20")
+        self.config.slope_deg = float(input("Slope degrees (default: 0): ").strip() or "0")
+        self.config.delayed = input("Delayed (y/n, default: n): ").strip().lower() == 'y'
+        self.config.exo_bool = input("Exoskeleton (y/n, default: n): ").strip().lower() == 'y'
+        self.config.use_4param_spline = input("Use 4-param spline (y/n, default: n): ").strip().lower() == 'y'
+        
+        if self.config.use_4param_spline:
+            self.config.max_torque = float(input("Max torque (default: 100.0): ").strip() or "100.0")
+        
+        print(f"\nConfiguration:")
+        print(f"  Parameter files: {len(self.config.param_files)}")
+        print(f"  Result directories: {len(self.config.result_dirs)}")
+        print(f"  Model: {self.config.model}")
+        print(f"  Mode: {self.config.mode}")
+        print(f"  Simulation time: {self.config.sim_time}")
+        print(f"  Slope: {self.config.slope_deg}°")
+        print(f"  Delayed: {self.config.delayed}")
+        print(f"  Exoskeleton: {self.config.exo_bool}")
+        print(f"  Use 4-param spline: {self.config.use_4param_spline}")
+        
+        confirm = input("\nProceed with evaluation? (y/n): ").strip().lower()
+        if confirm != 'y':
+            print("Evaluation cancelled.")
+            return None
+        
+        return self.config
 
 
 class SimulationEvaluator:
@@ -2067,6 +2156,20 @@ def resolve_path(path, base_dir=None):
 
 def main():
     """Main function to run the evaluation pipeline"""
+    # Check if we're on macOS and disable GUI if tkinter is problematic
+    if platform.system() == "Darwin":
+        try:
+            import tkinter as tk
+            # Test if tkinter works by trying to create a root window
+            test_root = tk.Tk()
+            test_root.destroy()
+            GUI_AVAILABLE = True
+        except Exception:
+            print("Warning: tkinter not working on macOS. Using command-line interface.")
+            GUI_AVAILABLE = False
+    else:
+        GUI_AVAILABLE = True
+    
     parser = argparse.ArgumentParser(
         description="MyoAssist evaluation Pipeline - Run simulations from training results",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -2191,21 +2294,35 @@ def main():
             print(f"\nError in non-GUI mode: {e}")
             sys.exit(1)
     else:
-        # GUI mode
-        while True:
+        # GUI mode or command-line mode
+        if not GUI_AVAILABLE:
+            # Use command-line interface
+            print("=== Controller Optimization Evaluation Pipeline ===")
+            print("Using command-line interface due to tkinter issues on macOS.")
+            
             selector = ParameterSelector()
-            configs = selector.select_parameters()
-
+            configs = selector._command_line_interface()
+            
             if configs:
-                for cfg in configs:
-                    evaluator = SimulationEvaluator(cfg)
-                    evaluator.evaluate_all_parameters()
-
+                evaluator = SimulationEvaluator(configs)
+                evaluator.evaluate_all_parameters()
                 print("\nEvaluation finished.")
-                if not prompt_to_continue():
+        else:
+            # GUI mode
+            while True:
+                selector = ParameterSelector()
+                configs = selector.select_parameters()
+
+                if configs:
+                    for cfg in configs:
+                        evaluator = SimulationEvaluator(cfg)
+                        evaluator.evaluate_all_parameters()
+
+                    print("\nEvaluation finished.")
+                    if not prompt_to_continue():
+                        break
+                else:
                     break
-            else:
-                break
 
 if __name__ == "__main__":
     main() 
